@@ -2,6 +2,7 @@ using UnityEngine;
 
 // Камера за правым плечом: плавное следование, вращение мышью, не проходит сквозь стены,
 // при беге чуть динамичнее (FOV и быстрее догоняет игрока).
+// Дополнительно: Sprint FOV, покачивание при ходьбе/беге (Head Bob) и наклон при стрейфе (Tilt).
 // shoulderOffset: X — сдвиг точки обзора вправо, Y — высота на уровне плеч (в приседе — crouchHeightOffset).
 public sealed class ThirdPersonCamera : MonoBehaviour
 {
@@ -20,8 +21,32 @@ public sealed class ThirdPersonCamera : MonoBehaviour
     public float crouchHeightOffset = 1.05f;
 
     public float collisionRadius = 0.25f;
-    public float walkFov = 62f;
-    public float runFov = 68f;
+
+    [Header("Sprint FOV")]
+    // Базовый FOV в покое и при обычной ходьбе.
+    public float baseFov = 62f;
+    // На сколько градусов расширяется FOV при беге (62 + 11 = 73).
+    public float sprintFovAdd = 11f;
+    // Скорость плавного расширения/возврата FOV.
+    public float fovLerpSpeed = 5f;
+
+    [Header("Head Bob")]
+    public bool enableHeadBob = true;
+    // Частота покачивания при обычной ходьбе (Гц).
+    public float bobFrequency = 1.8f;
+    // Амплитуда покачивания при ходьбе (в метрах).
+    public float bobAmplitude = 0.045f;
+    // Во сколько раз быстрее и сильнее качает при беге.
+    public float sprintBobFrequencyMult = 1.7f;
+    public float sprintBobAmplitudeMult = 2.2f;
+    // Скорость затухания покачивания в ноль (покой, присед, прыжок, стена).
+    public float bobFadeSpeed = 6f;
+
+    [Header("Camera Tilt")]
+    // Наклон камеры по Z при стрейфе A/D (в градусах).
+    public float tiltAngle = 2f;
+    // Скорость плавного наклона и возврата в 0.
+    public float tiltLerpSpeed = 7f;
 
     float yaw;
     float pitch = 10f;
@@ -30,6 +55,13 @@ public sealed class ThirdPersonCamera : MonoBehaviour
     Vector3 pivotVelocity;
     Camera cam;
     PlayerController player;
+    // Капсула игрока — для проверки «на земле ли он» (покачивание в воздухе отключено).
+    CharacterController playerBody;
+    // Текущие сглаженные значения динамики камеры.
+    float currentFov;
+    float bobPhase;
+    float bobIntensity;
+    float currentRoll;
 
     void Start()
     {
@@ -43,9 +75,12 @@ public sealed class ThirdPersonCamera : MonoBehaviour
         if (target != null)
         {
             player = target.GetComponent<PlayerController>();
+            playerBody = target.GetComponent<CharacterController>();
             yaw = target.eulerAngles.y;
             pivot = target.position + Vector3.up * shoulderOffset.y;
         }
+        currentFov = baseFov;
+        if (cam != null) cam.fieldOfView = currentFov;
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
@@ -69,7 +104,8 @@ public sealed class ThirdPersonCamera : MonoBehaviour
             pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * sens, minPitch, maxPitch);
         }
 
-        bool running = player != null && player.IsRunning;
+        // «Бежит» = удержан спринт И игрок реально движется (Speed01 > 0.1).
+        bool running = player != null && player.IsRunning && player.Speed01 > 0.1f;
         bool crouching = player != null && player.IsCrouching;
 
         // Плавная смена высоты точки обзора: стоя — shoulderOffset.y, в приседе — crouchHeightOffset.
@@ -105,10 +141,51 @@ public sealed class ThirdPersonCamera : MonoBehaviour
         transform.position = pivot + rot * Vector3.back * currentDistance + rot * Vector3.right * shoulderOffset.x;
         transform.rotation = Quaternion.LookRotation(pivot - transform.position);
 
+        UpdateFeel(running, crouching, Time.deltaTime);
+    }
+
+    // Динамика камеры «ощущение скорости»: Sprint FOV, наклон при стрейфе и Head Bob.
+    // Позиция и поворот уже выставлены в LateUpdate — здесь только добавляем поверх.
+    // Присед не ломается: высота точки обзора управляется pivot выше,
+    // а покачивание в приседе плавно затухает в ноль.
+    void UpdateFeel(bool running, bool crouching, float dt)
+    {
+        bool grounded = playerBody != null && playerBody.isGrounded;
+        bool climbing = player != null && player.IsClimbing;
+        float move01 = player != null ? player.Speed01 : 0f;
+
+        // --- Sprint FOV ---
         if (cam != null)
         {
-            float fovTarget = running ? runFov : walkFov;
-            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fovTarget, 1f - Mathf.Exp(-Time.deltaTime * 4f));
+            float fovTarget = baseFov + (running ? sprintFovAdd : 0f);
+            currentFov = Mathf.Lerp(currentFov, fovTarget, 1f - Mathf.Exp(-fovLerpSpeed * dt));
+            cam.fieldOfView = currentFov;
+        }
+
+        // --- Camera Tilt ---
+        // При стрейфе A/D камера мягко наклоняется по Z и возвращается в 0 при остановке.
+        float strafe = PlayerController.InputLocked ? 0f : Input.GetAxisRaw("Horizontal");
+        float rollTarget = move01 > 0.05f ? -strafe * tiltAngle : 0f;
+        currentRoll = Mathf.Lerp(currentRoll, rollTarget, 1f - Mathf.Exp(-tiltLerpSpeed * dt));
+        if (Mathf.Abs(currentRoll) > 0.001f)
+            transform.rotation *= Quaternion.Euler(0f, 0f, currentRoll);
+
+        // --- Head Bob ---
+        // Синусоидальное смещение по вертикали (и слегка по горизонтали).
+        // Активно только при движении по земле: в покое, приседе, прыжке/воздухе
+        // и на стене амплитуда плавно затухает в ноль (bobIntensity -> 0).
+        bool bobActive = enableHeadBob && grounded && !crouching && !climbing && move01 > 0.05f;
+        bobIntensity = Mathf.MoveTowards(bobIntensity, bobActive ? 1f : 0f, dt * bobFadeSpeed);
+        if (bobIntensity > 0.001f)
+        {
+            float freq = bobFrequency * (running ? sprintBobFrequencyMult : 1f);
+            // При медленном шаге качает слабее, на полной скорости — на полную амплитуду.
+            float amp = bobAmplitude * (running ? sprintBobAmplitudeMult : 1f)
+                         * bobIntensity * Mathf.Clamp01(move01 * 2f);
+            bobPhase += dt * Mathf.PI * 2f * freq;
+            float vertical = Mathf.Sin(bobPhase) * amp;
+            float horizontal = Mathf.Cos(bobPhase * 0.5f) * amp * 0.6f;
+            transform.position += transform.right * horizontal + transform.up * vertical;
         }
     }
 
