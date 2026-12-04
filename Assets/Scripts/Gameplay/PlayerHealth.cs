@@ -45,7 +45,8 @@ public sealed class PlayerHealth : MonoBehaviour
     {
         respawnPosition = position;
         respawnYaw = yaw;
-        Notice("Чекпоинт");
+        // Уведомление «Чекпоинт» на экране убрано: сохранение точки возрождения работает без изменений.
+        // Notice("Чекпоинт");
     }
 
     public void Notice(string text)

@@ -38,6 +38,8 @@ public sealed class DialogueUI : MonoBehaviour
     int current = -1;
     float visible;
     bool active;
+    bool isTyping;
+    bool clickGuard;
 
     public static DialogueUI Ensure()
     {
@@ -78,14 +80,27 @@ public sealed class DialogueUI : MonoBehaviour
         bool advance = Pressed(KeyCode.Space) || Pressed(KeyCode.Return) || Pressed(KeyCode.KeypadEnter) || Pressed(KeyCode.Mouse0);
         var node = nodes[current];
 
-        if (visible < node.text.Length)
+        // Этап 1: текст ещё печатается. Первое нажатие только допечатывает реплику целиком,
+        // переход к следующей на этом же нажатии невозможен — выходим из Update.
+        if (isTyping)
         {
+            if (Pressed(KeyCode.Mouse0)) clickGuard = true;
             visible = Mathf.Min(node.text.Length, visible + TypeSpeed * Time.unscaledDeltaTime);
             bodyText.text = node.text.Substring(0, (int)visible);
-            if (advance) visible = node.text.Length;
-            if (visible >= node.text.Length) ShowChoicesOrHint(node);
+            if (visible >= node.text.Length)
+            {
+                isTyping = false;
+                ShowChoicesOrHint(node);
+            }
+            else if (advance)
+            {
+                CompleteTyping(node);
+            }
             return;
         }
+
+        // Этап 2: реплика полностью на экране. Новое нажатие — выбор или переход дальше.
+        if (Pressed(KeyCode.Mouse0)) clickGuard = false;
 
         if (node.choices.Length > 0)
         {
@@ -115,8 +130,19 @@ public sealed class DialogueUI : MonoBehaviour
         speakerText.text = node.speaker;
         bodyText.text = "";
         visible = 0f;
+        isTyping = true;
         HideChoices();
         hintText.text = "Space / Enter / клик — пропустить";
+    }
+
+    // Досрочно завершает печать текущей реплики: текст показывается целиком,
+    // но переход к следующей реплике НЕ происходит.
+    void CompleteTyping(DialogueNode node)
+    {
+        isTyping = false;
+        visible = node.text.Length;
+        bodyText.text = node.text;
+        ShowChoicesOrHint(node);
     }
 
     void ShowChoicesOrHint(DialogueNode node)
@@ -147,6 +173,26 @@ public sealed class DialogueUI : MonoBehaviour
         ShowNode(node.choices[index].next);
     }
 
+    // Клик по кнопке выбора работает по той же двухэтапной схеме:
+    // пока реплика печатается — клик только допечатывает текст и поглощается
+    // (clickGuard не даёт одному физическому клику сработать дважды за кадр/нажатие).
+    void OnChoiceClicked(int index)
+    {
+        if (!active) return;
+        var node = nodes[current];
+        if (isTyping)
+        {
+            CompleteTyping(node);
+            return;
+        }
+        if (clickGuard)
+        {
+            clickGuard = false;
+            return;
+        }
+        Choose(index);
+    }
+
     void Advance(DialogueNode node)
     {
         ShowNode(node.next);
@@ -155,6 +201,8 @@ public sealed class DialogueUI : MonoBehaviour
     void Close()
     {
         active = false;
+        isTyping = false;
+        clickGuard = false;
         group.alpha = 0f;
         group.gameObject.SetActive(false);
         PlayerController.InputLocked = false;
@@ -223,7 +271,7 @@ public sealed class DialogueUI : MonoBehaviour
             colors.pressedColor = new Color(0.5f, 0.35f, 0.12f, 1f);
             btn.colors = colors;
             int index = i;
-            btn.onClick.AddListener(() => Choose(index));
+            btn.onClick.AddListener(() => OnChoiceClicked(index));
             choiceButtons[i] = btn;
             choiceLabels[i] = MakeText(btnRect, "Label", Vector2.zero, Vector2.zero, 24, new Color(1f, 0.9f, 0.6f), FontStyle.Normal);
             choiceLabels[i].alignment = TextAnchor.MiddleLeft;

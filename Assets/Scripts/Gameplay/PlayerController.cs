@@ -1,6 +1,7 @@
 using UnityEngine;
 
-// Управление: WASD — ходьба, Shift — бег, Ctrl (зажат) — приседание,
+// Управление: WASD — ходьба, Shift — бег, Ctrl (зажат) или C (переключение) — приседание,
+// Space из приседа — попытка встать (и прыжок, если над головой свободно),
 // E — схватиться за стену/уступ, WASD — перемещение по стене, Space — оттолкнуться от стены.
 [RequireComponent(typeof(CharacterController))]
 public sealed class PlayerController : MonoBehaviour
@@ -13,6 +14,11 @@ public sealed class PlayerController : MonoBehaviour
     public float crouchSpeed = 1.7f;
     public float standHeight = 1.8f;
     public float crouchHeight = 1.0f;
+
+    [Header("Crouch")]
+    // Ctrl — присед на удержание, C — присед переключением.
+    public KeyCode crouchHoldKey = KeyCode.LeftControl;
+    public KeyCode crouchToggleKey = KeyCode.C;
     public float gravity = 22f;
     public float jumpSpeed = 7.6f;
     public float turnSpeed = 12f;
@@ -42,6 +48,12 @@ public sealed class PlayerController : MonoBehaviour
     bool crouching;
     bool climbing;
     bool movingOnWall;
+    // Автоматически встать, как только над головой освободится место
+    // (после неудачной попытки встать или отпускания удержания).
+    bool autoStandWhenFree;
+    float blockedNoticeCooldown = -10f;
+    // Буфер для проверки свободного места над головой (без аллокаций).
+    static readonly Collider[] standCheckBuffer = new Collider[16];
     float climbCooldownTimer;
     Vector3 wallNormal;
     float mantleTimer;
@@ -81,21 +93,54 @@ public sealed class PlayerController : MonoBehaviour
 
         float h = locked ? 0f : Input.GetAxisRaw("Horizontal");
         float v = locked ? 0f : Input.GetAxisRaw("Vertical");
-        bool holdCrouch = !locked && Input.GetKey(KeyCode.LeftControl);
+        bool holdCrouch = !locked && Input.GetKey(crouchHoldKey);
+        bool pressToggleCrouch = !locked && Input.GetKeyDown(crouchToggleKey);
         bool pressJump = !locked && Input.GetKeyDown(KeyCode.Space);
         bool pressGrab = !locked && Input.GetKeyDown(grabKey);
 
         if (climbing) UpdateClimbing(h, v, pressJump, dt);
-        else UpdateLocomotion(h, v, holdCrouch, pressJump, pressGrab, locked, dt);
+        else UpdateLocomotion(h, v, holdCrouch, pressToggleCrouch, pressJump, pressGrab, locked, dt);
 
         UpdateAnimator();
     }
 
-    void UpdateLocomotion(float h, float v, bool holdCrouch, bool pressJump, bool pressGrab, bool locked, float dt)
+    void UpdateLocomotion(float h, float v, bool holdCrouch, bool pressToggleCrouch, bool pressJump, bool pressGrab, bool locked, float dt)
     {
-        if (holdCrouch) crouching = true;
-        else if (crouching && CanStand()) crouching = false;
+        // --- Присед и вставание ---
+        // Удержание (Ctrl): держим — сидим; отпустили — встаём автоматически,
+        // как только CanStandUp() станет true (под низким потолком остаёмся в приседе).
+        if (holdCrouch)
+        {
+            crouching = true;
+            autoStandWhenFree = true;
+        }
+        else if (crouching && autoStandWhenFree && CanStandUp())
+        {
+            crouching = false;
+        }
 
+        // Переключение (C): сесть / встать. Встать можно только при свободном месте,
+        // иначе остаёмся в приседе и встанем автоматически, когда место освободится.
+        if (pressToggleCrouch)
+        {
+            if (crouching)
+            {
+                if (CanStandUp()) crouching = false;
+                else
+                {
+                    autoStandWhenFree = true;
+                    NoticeBlockedStand();
+                }
+            }
+            else
+            {
+                crouching = true;
+                autoStandWhenFree = false;
+            }
+        }
+
+        // Высота капсулы растёт только если isCrouching сброшен:
+        // под низким потолком crouching остаётся true и CharacterController не выпрямляется.
         float targetHeight = crouching ? crouchHeight : standHeight;
         currentHeight = Mathf.MoveTowards(currentHeight, targetHeight, dt * 5f);
         ApplyHeight();
@@ -117,10 +162,32 @@ public sealed class PlayerController : MonoBehaviour
         IsRunning = run;
 
         if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
-        if (controller.isGrounded && !locked && !crouching && pressJump)
+        if (controller.isGrounded && !locked && pressJump)
         {
-            verticalVelocity = jumpSpeed;
-            if (animator != null) animator.SetTrigger(JumpParam);
+            if (crouching)
+            {
+                // Space из приседа — сначала пытаемся встать. Низкий потолок —
+                // остаёмся сидя (высота и анимация не меняются).
+                if (CanStandUp())
+                {
+                    crouching = false;
+                    autoStandWhenFree = false;
+                    currentHeight = standHeight;
+                    ApplyHeight();
+                    verticalVelocity = jumpSpeed;
+                    if (animator != null) animator.SetTrigger(JumpParam);
+                }
+                else
+                {
+                    autoStandWhenFree = true;
+                    NoticeBlockedStand();
+                }
+            }
+            else
+            {
+                verticalVelocity = jumpSpeed;
+                if (animator != null) animator.SetTrigger(JumpParam);
+            }
         }
 
         // Схватиться за стену: в воздухе — автоматически при движении в стену,
@@ -273,6 +340,7 @@ public sealed class PlayerController : MonoBehaviour
     {
         verticalVelocity = 0f;
         crouching = false;
+        autoStandWhenFree = false;
         climbing = false;
         movingOnWall = false;
         climbCooldownTimer = 0f;
@@ -280,17 +348,43 @@ public sealed class PlayerController : MonoBehaviour
         ApplyHeight();
     }
 
-    // Проверяем, не упирается ли голова в потолок при выпрямлении.
-    bool CanStand()
+    // Надёжная проверка свободного места над головой: капсула проверяет весь объём,
+    // который займёт игрок при выпрямлении (от макушки приседа до полного роста).
+    // Игнорирует триггеры (QueryTriggerInteraction.Ignore) и коллайдеры самого игрока.
+    bool CanStandUp()
     {
-        float radius = controller.radius * 0.95f;
-        Vector3 headCenter = transform.position + Vector3.up * (standHeight - radius);
-        Collider[] hits = Physics.OverlapSphere(headCenter, radius, ~0, QueryTriggerInteraction.Ignore);
-        foreach (Collider c in hits)
+        float radius = controller.radius * 0.9f;
+        float feetY = transform.position.y;
+
+        // Нижняя граница — чуть выше текущей макушки: объём, уже занятый
+        // присевшим игроком, проверять не нужно (иначе попадём в пол).
+        float fromY = feetY + Mathf.Max(currentHeight - 0.05f, radius);
+        // Верхняя граница — центр сферы под самой макушкой полного роста.
+        float toY = feetY + standHeight - radius;
+        if (toY <= fromY) return true; // уже почти во весь рост — вставать некуда и незачем.
+
+        int count = Physics.OverlapCapsuleNonAlloc(
+            new Vector3(transform.position.x, fromY, transform.position.z),
+            new Vector3(transform.position.x, toY, transform.position.z),
+            radius, standCheckBuffer, ~0, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < count; i++)
         {
-            if (!c.transform.IsChildOf(transform)) return false;
+            Collider c = standCheckBuffer[i];
+            if (c == null) continue;
+            if (c.transform.IsChildOf(transform)) continue; // коллайдеры самого игрока
+            return false; // над головой препятствие
         }
         return true;
+    }
+
+    // Сообщение игроку, когда попытка встать заблокирована потолком (не чаще раза в 1.5 с).
+    void NoticeBlockedStand()
+    {
+        if (Time.time - blockedNoticeCooldown < 1.5f) return;
+        blockedNoticeCooldown = Time.time;
+        Debug.Log("[PlayerController] Над головой нет места — вставание отменено.");
+        PlayerHealth.Current?.Notice("Здесь не встать — слишком низкий потолок");
     }
 
     // Приседание меняет только капсулу CharacterController (height/center).
