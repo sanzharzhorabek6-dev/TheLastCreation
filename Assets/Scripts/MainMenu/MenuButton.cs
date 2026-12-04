@@ -8,15 +8,20 @@ public sealed class MenuButton : MonoBehaviour, IPointerEnterHandler, IPointerEx
 {
     public RectTransform visual;
     public Image background;
+    public Image hoverGlow;   // янтарное свечение изнутри (ButtonHoverGlow.png), проявляется при наведении.
     public Image accent;
     public Text label;
     public CanvasGroup group;
 
-    public Color idleColor = new Color(0.07f, 0.06f, 0.09f, 0.85f);
-    public Color hoverColor = new Color(0.28f, 0.19f, 0.09f, 0.95f);
-    public Color idleText = new Color(0.78f, 0.74f, 0.66f);
-    public Color hoverText = new Color(1f, 0.86f, 0.52f);
-    public float hoverShift = 16f;
+    // Палитра Dark Fantasy: обсидиан, состаренное золото, пергамент, приглушённый багрянец.
+    public Color idleColor = new Color(1f, 1f, 1f, 0.94f);
+    public Color hoverColor = new Color(1f, 0.96f, 0.86f, 1f);
+    public Color idleText = new Color(0.918f, 0.886f, 0.827f, 0.95f); // пергамент #EAE2D3
+    public Color hoverText = new Color(0.898f, 0.773f, 0.522f);       // яркое золото #E5C585
+    public Color accentIdle = new Color(0.431f, 0.149f, 0.169f, 0.9f); // тёмно-багровый #6E262B
+    public Color glowColor = new Color(0.898f, 0.773f, 0.522f);        // янтарное свечение
+    [Range(0f, 1f)] public float glowAlpha = 0.85f;
+    public float hoverShift = 7f;   // лёгкий сдвиг вправо при наведении, px
     public float hoverSpeed = 8f;
 
     public bool selected;
@@ -43,8 +48,18 @@ public sealed class MenuButton : MonoBehaviour, IPointerEnterHandler, IPointerEx
         hover = Mathf.MoveTowards(hover, active ? 1f : 0f, hoverSpeed * Time.unscaledDeltaTime);
 
         if (background != null) background.color = Color.Lerp(idleColor, hoverColor, hover);
+        if (hoverGlow != null)
+        {
+            var glow = new Color(glowColor.r, glowColor.g, glowColor.b, glowAlpha);
+            hoverGlow.color = Color.Lerp(Color.clear, glow, hover);
+        }
         if (label != null) label.color = Color.Lerp(idleText, hoverText, hover);
-        if (accent != null) accent.color = new Color(hoverText.r, hoverText.g, hoverText.b, hover);
+        if (accent != null)
+        {
+            // Багровый акцент «наливается» золотом при наведении.
+            var lit = new Color(hoverText.r, hoverText.g, hoverText.b, 1f);
+            accent.color = Color.Lerp(accentIdle, lit, hover);
+        }
         if (visual != null) visual.localPosition = new Vector3(hoverShift * hover + introOffset, 0f, 0f);
     }
 

@@ -183,7 +183,8 @@ public sealed class MainMenuUIController : MonoBehaviour
             if (levelStatusTexts[i] != null)
             {
                 levelStatusTexts[i].text = open ? "ОТКРЫТО" : "ЗАКРЫТО";
-                levelStatusTexts[i].color = open ? new Color(0.6f, 0.9f, 0.6f) : new Color(0.8f, 0.45f, 0.45f);
+                // Пергаментное золото для открытых, приглушённый багрянец для закрытых.
+                levelStatusTexts[i].color = open ? new Color(0.92f, 0.88f, 0.68f) : new Color(0.70f, 0.31f, 0.31f);
             }
             if (levelLockIcons[i] != null) levelLockIcons[i].enabled = !open;
         }

@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 552205f47d1c47046a278ef675c4303c, type: 3}
+  m_Name: RuneLibrary
+  m_EditorClassIdentifier: 
+  sprites:
+  - {fileID: 21300000, guid: 776e83e745b61f944984f0bfb6952965, type: 3}
+  - {fileID: 21300000, guid: d2926a864aacb7a4bbba175778af8baf, type: 3}
+  - {fileID: 21300000, guid: d7abeca1ab39dba489dd769842a34917, type: 3}
+  - {fileID: 21300000, guid: a2619b97f59058c4a8775e579dad0676, type: 3}
+  - {fileID: 21300000, guid: 0abdadeec9bb94a4e8c062bc30cd4e95, type: 3}
+  - {fileID: 21300000, guid: f46208a0f5d9d4641a7cb0f128244be5, type: 3}
+  - {fileID: 21300000, guid: 8713ad5e1a2137640a991dc18741d2a7, type: 3}
+  - {fileID: 21300000, guid: 216fa1e92c49ba14dbe133f7f19f9581, type: 3}

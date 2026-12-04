@@ -12,6 +12,9 @@ public sealed class PlayerHealth : MonoBehaviour
 
     public float Health { get; private set; }
 
+    public static bool HudHidden;
+
+
     CharacterController controller;
     Vector3 respawnPosition;
     float respawnYaw;
