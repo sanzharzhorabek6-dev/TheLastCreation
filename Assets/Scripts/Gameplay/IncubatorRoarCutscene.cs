@@ -1,5 +1,7 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.Video;
 
 /// <summary>
 /// Кат-сцена "Монстр вырывается из инкубатора и ревёт".
@@ -28,7 +30,6 @@ public class IncubatorRoarCutscene : MonoBehaviour
     public Camera playerCamera;
 
     [Header("Audio")]
-    public AudioSource roarAudioSource;
     public AudioClip roarClip;
 
     [Header("VFX")]
@@ -59,6 +60,18 @@ public class IncubatorRoarCutscene : MonoBehaviour
     [Tooltip("Скорость плавного слежения камеры за целью")]
     public float cameraSmoothSpeed = 4f;
 
+    [Header("Intro Video")]
+    [Tooltip("Видеоролик, который проигрывается перед 3D-кат-сценой")]
+    public VideoClip introVideoClip;
+    [Tooltip("Разрешить пропуск видео нажатием клавиши")]
+    public bool allowSkipWithKey = true;
+    [Tooltip("Клавиша пропуска видео")]
+    public KeyCode skipKey = KeyCode.Space;
+
+    [Header("Final Minigame")]
+    [Tooltip("Финальная 2D мини-игра перегрузки артефакта (запускается вместо возврата управления игроку)")]
+    public ArtifactOverloadMinigame finalMinigame;
+
     [Header("Trigger")]
     [Tooltip("Запустить автоматически при входе игрока в триггер")]
     public bool playOnTriggerEnter = true;
@@ -66,6 +79,7 @@ public class IncubatorRoarCutscene : MonoBehaviour
     private bool alreadyPlayed = false;
     private bool playing = false;
     private Vector3 cutsceneCamBasePos;
+    private AudioSource roarAudioSource;
 
     /// <summary>Публичный запуск кат-сцены (можно вызвать из любого скрипта).</summary>
     public void StartCutscene()
@@ -75,7 +89,101 @@ public class IncubatorRoarCutscene : MonoBehaviour
 
         alreadyPlayed = true;
         playing = true;
-        StartCoroutine(RunCutscene());
+
+        // Если AudioSource не назначен вручную — получаем/создаём автоматически.
+        if (roarAudioSource == null)
+        {
+            roarAudioSource = GetComponent<AudioSource>();
+            if (roarAudioSource == null) roarAudioSource = gameObject.AddComponent<AudioSource>();
+        }
+
+        StartCoroutine(IntroThenCutscene());
+    }
+
+    /// <summary>Сначала видео (если назначено), затем сразу 3D-кат-сцена без паузы.</summary>
+    private IEnumerator IntroThenCutscene()
+    {
+        if (introVideoClip != null)
+            yield return StartCoroutine(PlayIntroVideo());
+
+        // Сразу, без паузы, запускаем основную 3D-кат-сцену.
+        yield return StartCoroutine(RunCutscene());
+    }
+
+    /// <summary>Проигрывает интро-видео на весь экран поверх всего UI. Возвращает управление по окончании или пропуску.</summary>
+    private IEnumerator PlayIntroVideo()
+    {
+        // --- Пауза игры: отключаем игрока, глушим фоновый звук ---
+        if (playerController != null)
+            playerController.enabled = false;
+
+        AudioListener.pause = true;
+        Cursor.visible = false;
+
+        // --- Полноэкранный RawImage поверх Overlay Canvas с чёрным фоном ---
+        Canvas canvas = new GameObject("IntroVideoCanvas").AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 1000;
+
+        GameObject bgObj = new GameObject("IntroVideoBackground");
+        bgObj.transform.SetParent(canvas.transform, false);
+        Image bgImage = bgObj.AddComponent<Image>();
+        bgImage.color = Color.black;
+        StretchToFullScreen(bgObj.GetComponent<RectTransform>());
+
+        RenderTexture renderTexture = new RenderTexture(1920, 1080, 0);
+
+        GameObject videoObj = new GameObject("IntroVideoPlayer");
+        videoObj.transform.SetParent(canvas.transform, false);
+        RawImage rawImage = videoObj.AddComponent<RawImage>();
+        rawImage.texture = renderTexture;
+        StretchToFullScreen(videoObj.GetComponent<RectTransform>());
+
+        VideoPlayer videoPlayer = videoObj.AddComponent<VideoPlayer>();
+        videoPlayer.playOnAwake = false;
+        videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+        videoPlayer.targetTexture = renderTexture;
+        // Звук видео идёт напрямую, минуя AudioListener.pause
+        videoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
+        videoPlayer.clip = introVideoClip;
+        videoPlayer.Prepare();
+
+        // Ждём подготовки видео
+        while (!videoPlayer.isPrepared)
+            yield return null;
+
+        videoPlayer.Play();
+
+        // Ждём окончания или пропуска
+        bool finished = false;
+        videoPlayer.loopPointReached += vp => finished = true;
+
+        while (!finished && videoPlayer.isPlaying)
+        {
+            if (allowSkipWithKey && Input.GetKeyDown(skipKey))
+                finished = true;
+            yield return null;
+        }
+
+        // --- Cleanup: удаляем видео, canvas и возвращаем звук ---
+        videoPlayer.Stop();
+        Destroy(videoPlayer);
+        Destroy(renderTexture);
+        Destroy(canvas.gameObject);
+
+        AudioListener.pause = false;
+
+        yield return null;
+    }
+
+    /// <summary>Растягивает RectTransform на весь экран (якоря/смещения в ноль).</summary>
+    private static void StretchToFullScreen(RectTransform rt)
+    {
+        if (rt == null) return;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
     }
 
     private IEnumerator RunCutscene()
@@ -135,6 +243,10 @@ public class IncubatorRoarCutscene : MonoBehaviour
 
                 if (monsterAnimator != null && !string.IsNullOrEmpty(roarTriggerName))
                     monsterAnimator.SetTrigger(roarTriggerName);
+
+                // Звук рёва — ровно в момент начала рёва монстра.
+                if (roarAudioSource != null && roarClip != null)
+                    roarAudioSource.PlayOneShot(roarClip);
             }
 
             // --- Задержка от старта анимации до открытия пасти / тряски / звука / VFX ---
@@ -142,13 +254,6 @@ public class IncubatorRoarCutscene : MonoBehaviour
             {
                 shakeStarted = true;
                 shakeElapsed = 0f;
-
-                // Звук рёва
-                if (roarAudioSource != null && roarClip != null)
-                {
-                    roarAudioSource.clip = roarClip;
-                    roarAudioSource.Play();
-                }
 
                 // VFX вырывания из инкубатора
                 if (!vfxStarted)
@@ -194,6 +299,24 @@ public class IncubatorRoarCutscene : MonoBehaviour
 
     private void EndCutscene()
     {
+        // --- Финал: вместо возврата управления запускаем мини-игру перегрузки артефакта ---
+        if (finalMinigame == null)
+            finalMinigame = GetComponent<ArtifactOverloadMinigame>();
+
+        if (finalMinigame != null)
+        {
+            // Управление игроком остаётся заблокированным; камеру возвращаем, чтобы сцена была видна.
+            if (cutsceneCamera != null)
+                cutsceneCamera.gameObject.SetActive(false);
+
+            if (playerCamera != null)
+                playerCamera.gameObject.SetActive(true);
+
+            playing = false;
+            finalMinigame.BeginSequence();
+            return;
+        }
+
         // Возвращаем камеру игрока и управление
         if (cutsceneCamera != null)
             cutsceneCamera.gameObject.SetActive(false);

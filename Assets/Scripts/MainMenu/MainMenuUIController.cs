@@ -60,8 +60,18 @@ public sealed class MainMenuUIController : MonoBehaviour
         ApplyArt();
     }
 
+    void OnEnable()
+    {
+        // Гарантируем, что курсор свободен и виден в главном меню,
+        // даже если игровая сцена заблокировала его перед выходом.
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+    }
+
     void Start()
     {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
         WireButtons();
         ApplySettings();
         RefreshLevelCards();

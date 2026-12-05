@@ -80,7 +80,11 @@ public sealed class PlayerHealth : MonoBehaviour
 
     void OnGUI()
     {
-        GUI.Label(new Rect(20f, 20f, 300f, 24f), "Здоровье: " + Mathf.CeilToInt(Health) + " / " + Mathf.CeilToInt(maxHealth));
+        // Полоску здоровья рисует PlayerHUD; старую текстовую метку скрываем через HudHidden.
+        if (!HudHidden)
+        {
+            GUI.Label(new Rect(20f, 20f, 300f, 24f), "Здоровье: " + Mathf.CeilToInt(Health) + " / " + Mathf.CeilToInt(maxHealth));
+        }
         if (flash > 0f)
         {
             GUI.color = new Color(0.6f, 0f, 0f, flash * 0.35f);

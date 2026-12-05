@@ -32,6 +32,10 @@ public sealed class MiniMonsterAI : MonoBehaviour
     [SerializeField] private float walkAnimSpeed = 1.5f;
     [SerializeField] private float runAnimSpeed = 3.5f;
 
+    [Header("Audio")]
+    public AudioClip idleGurgleClip;
+    public AudioClip aggroRoarClip;
+
     const float ReachSpawnDistance = 0.5f;
     const float GroundProbeUp = 1.5f;
     const float GroundProbeDown = 2.5f;
@@ -46,6 +50,8 @@ public sealed class MiniMonsterAI : MonoBehaviour
     float nextAttackTime = -10f;
     float pendingDamage;
     float verticalVelocity;
+    AudioSource audioSource;
+    bool audioAggro;
 
     void Awake()
     {
@@ -54,6 +60,14 @@ public sealed class MiniMonsterAI : MonoBehaviour
         agent = GetComponent<NavMeshAgent>();
         controller = GetComponent<CharacterController>();
         spawnPoint = transform.position;
+
+        // 3D-источник для зацикленных звуков монстра.
+        audioSource = GetComponent<AudioSource>();
+        if (audioSource == null) audioSource = gameObject.AddComponent<AudioSource>();
+        audioSource.spatialBlend = 1f;
+        audioSource.maxDistance = 18f;
+        audioSource.loop = true;
+        audioSource.playOnAwake = false;
     }
 
     void Start()
@@ -75,6 +89,7 @@ public sealed class MiniMonsterAI : MonoBehaviour
             agent.enabled = false;
         }
         SetAnimSpeed(idleAnimSpeed);
+        UpdateMonsterAudio(false);
     }
 
     void Update()
@@ -97,7 +112,6 @@ public sealed class MiniMonsterAI : MonoBehaviour
                 if (distToPlayer <= aggroRadius && playerFromSpawn <= chaseMaxDistance)
                     state = AIState.Chase;
                 break;
-
             case AIState.Chase:
                 if (player == null || playerFromSpawn > chaseMaxDistance || FlatDistance(spawnPoint, transform.position) > chaseMaxDistance)
                 {
@@ -141,6 +155,25 @@ public sealed class MiniMonsterAI : MonoBehaviour
                 }
                 break;
         }
+
+        // Зацикленный звук: в покое/патруле — бульканье, в погоне/атаке — рёв.
+        UpdateMonsterAudio(state == AIState.Chase || state == AIState.Attack);
+    }
+
+    void UpdateMonsterAudio(bool aggro)
+    {
+        if (audioSource == null) return;
+        if (aggro == audioAggro && audioSource.isPlaying) return;
+
+        audioAggro = aggro;
+        AudioClip target = aggro ? aggroRoarClip : idleGurgleClip;
+        if (target == null)
+        {
+            audioSource.Stop();
+            return;
+        }
+        if (audioSource.clip != target) audioSource.clip = target;
+        if (!audioSource.isPlaying) audioSource.Play();
     }
 
     void EnterAttack(Transform player)

@@ -5612,6 +5612,22 @@ PrefabInstance:
       propertyPath: m_Name
       value: floorTorch
       objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Range
+      value: 30
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.b
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.g
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.r
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -6273,6 +6289,54 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1142450024}
   m_CullTransparentMesh: 1
+--- !u!1 &1150332187
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1150332189}
+  - component: {fileID: 1150332188}
+  m_Layer: 0
+  m_Name: GameObject (1)
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1150332188
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1150332187}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3be60405ef12b764a8dcc714924f6488, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  introClip: {fileID: 32900000, guid: b6baae8f439529e4c81592097c1c23e6, type: 3}
+  skippable: 1
+  playOnce: 0
+  fadeOutTime: 0.8
+--- !u!4 &1150332189
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1150332187}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 12.899292, y: 21.492966, z: -73.15421}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1192015726
 GameObject:
   m_ObjectHideFlags: 0
@@ -16091,6 +16155,22 @@ PrefabInstance:
       propertyPath: m_Name
       value: floorTorch (1)
       objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Range
+      value: 20
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.b
+      value: 0.10196078
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.g
+      value: 0.22827972
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.r
+      value: 0.87058824
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -16501,6 +16581,53 @@ MonoBehaviour:
   hoverShift: 0
   hoverSpeed: 8
   selected: 0
+--- !u!1 &2089501225
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2089501227}
+  - component: {fileID: 2089501226}
+  m_Layer: 0
+  m_Name: GameObject
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2089501226
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2089501225}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 57805bbae3cc3714d84a55737f58c0e9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  menuMusicClip: {fileID: 8300000, guid: a660d1f2c156d02469e910babafd808e, type: 3}
+  volume: 0.5
+  delayAfterIntro: 0
+--- !u!4 &2089501227
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2089501225}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 12.899292, y: 21.492966, z: -73.15421}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &2091678739
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -16552,6 +16679,22 @@ PrefabInstance:
     - target: {fileID: 802865875266986114, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
       propertyPath: m_Name
       value: floorTorch (2)
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Range
+      value: 20
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.b
+      value: 0.12766816
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.g
+      value: 0.17371061
+      objectReference: {fileID: 0}
+    - target: {fileID: 1963967479197944998, guid: fcaf55e2edea4fb44bf31767dbe4a4ca, type: 3}
+      propertyPath: m_Color.r
+      value: 0.4867924
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -17195,3 +17338,5 @@ SceneRoots:
   - {fileID: 843630630}
   - {fileID: 2020206161}
   - {fileID: 2091678739}
+  - {fileID: 2089501227}
+  - {fileID: 1150332189}

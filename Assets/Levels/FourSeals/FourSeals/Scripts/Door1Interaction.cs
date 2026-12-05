@@ -1,6 +1,8 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using UnityEngine.Video;
 
 namespace FourSeals
 {
@@ -58,6 +60,12 @@ namespace FourSeals
         [Tooltip("Какой уровень разблокировать при переходе.")]
         public int unlockedLevelNumber = 2;
 
+        [Header("Видеокатсцена (необязательно)")]
+        [Tooltip("Видео, которое играет после решения головоломки, перед загрузкой сцены. Если пусто — видео нет.")]
+        public VideoClip cutsceneVideoClip;
+        [Tooltip("Пропуск видео клавишей Space.")]
+        public bool allowSkipWithSpace = true;
+
         static readonly string SuccessMessage = "ПЕЧАТИ ПРОБУЖИЛИСЬ — ПУТЬ ОТКРЫТ";
         static readonly string SolvedNotice = "Печати пробудились. Путь открыт.";
 
@@ -66,6 +74,12 @@ namespace FourSeals
         bool unlocked;
         bool doorOpening;
         bool showSuccess;
+
+        /// <summary>Открыта ли мини-игра какой-либо двери. HUD по этому флагу не открывает справочник по ESC.</summary>
+        public static bool AnyMinigameOpen { get; private set; }
+
+        /// <summary>Кадр, в котором ESC закрыл мини-игру двери (чтобы другие UI не отработали то же нажатие).</summary>
+        public static int LastEscapeHandledFrame { get; private set; } = -1;
 
         void Awake()
         {
@@ -87,7 +101,11 @@ namespace FourSeals
         void OnDestroy()
         {
             if (puzzleManager != null) puzzleManager.Solved -= OnPuzzleSolved;
-            if (minigameOpen) ReleaseGameplay();
+            if (minigameOpen)
+            {
+                AnyMinigameOpen = false;
+                ReleaseGameplay();
+            }
         }
 
         void Update()
@@ -100,6 +118,9 @@ namespace FourSeals
                     !ClueUI.IsAnyOpen &&
                     ClueUI.LastEscapeHandledFrame != Time.frameCount)
                 {
+                    // Помечаем кадр: ESC уже закрыл мини-игру — справочник HUD
+                    // не должен открываться тем же нажатием (иначе игра зависает на паузе).
+                    LastEscapeHandledFrame = Time.frameCount;
                     CloseMinigame();
                 }
                 return;
@@ -121,11 +142,17 @@ namespace FourSeals
         {
             if (minigameOpen || unlocked) return;
             minigameOpen = true;
+            AnyMinigameOpen = true;
 
             if (minigameRoot != null) minigameRoot.SetActive(true);
 
             if (puzzleManager != null)
             {
+                // Страховка: если кольца ни разу не инициализировались (Awake мини-игры
+                // мог не выполниться), делаем это при открытии — иначе SelectedRune
+                // всегда возвращает Sun и правильная комбинация не проходит проверку.
+                puzzleManager.EnsureInitialized();
+
                 // Ответ для этой двери: из Inspector (если задан) или из PuzzleConfig по умолчанию.
                 puzzleManager.solutionOverride =
                     (correctRunes != null && correctRunes.Length == 4) ? correctRunes : null;
@@ -140,14 +167,28 @@ namespace FourSeals
             Cursor.visible = true;
         }
 
-        void CloseMinigame()
+        /// <param name="keepLocked">
+        /// true — игрок остаётся «замороженным» (выход после ПОБЕДЫ: дальше открывается
+        /// дверь и загружается сцена, управление возвращать не нужно).
+        /// false — обычный выход по ESC, управление возвращается игроку.
+        /// </param>
+        void CloseMinigame(bool keepLocked = false)
         {
             if (!minigameOpen) return;
             minigameOpen = false;
+            AnyMinigameOpen = false;
 
             if (minigameRoot != null) minigameRoot.SetActive(false);
 
-            ReleaseGameplay();
+            if (keepLocked)
+            {
+                // HUD возвращаем, но ввод остаётся заблокированным до конца перехода.
+                PlayerHealth.HudHidden = false;
+            }
+            else
+            {
+                ReleaseGameplay();
+            }
         }
 
         void ReleaseGameplay()
@@ -178,13 +219,19 @@ namespace FourSeals
                 yield return null;
             }
 
-            CloseMinigame();
+            // Выход после ПОБЕДЫ: игрок остаётся «замороженным», пока открывается
+            // дверь / играет катсцена / грузится сцена (см. CloseMinigame(keepLocked)).
+            CloseMinigame(keepLocked: true);
             showSuccess = false;
 
             if (PlayerHealth.Current != null) PlayerHealth.Current.Notice(SolvedNotice);
 
             // Плавно открываем створку в любом случае.
             yield return OpenDoorRoutine();
+
+            // Если указано видео — видеокатсцена между решением и загрузкой сцены.
+            if (cutsceneVideoClip != null)
+                yield return PlayCutsceneRoutine();
 
             // Если указано имя сцены — после открытия двери загружаем её.
             if (!string.IsNullOrWhiteSpace(targetSceneName))
@@ -195,6 +242,8 @@ namespace FourSeals
                         "' не добавлена в Build Settings. Дверь открыта, перехода нет.");
                     if (PlayerHealth.Current != null)
                         PlayerHealth.Current.Notice("Дверь заперта... (сцена не добавлена в Build Settings)");
+                    // Перехода не будет — отпускаем игрока.
+                    ReleaseGameplay();
                     yield break;
                 }
 
@@ -212,8 +261,118 @@ namespace FourSeals
                 }
 
                 Debug.Log("[Door1Interaction] Загрузка сцены: " + targetSceneName);
+                // InputLocked остаётся true: новая сцена сама сбросит его в PlayerController.Awake.
                 SceneManager.LoadScene(targetSceneName);
             }
+            else
+            {
+                // Сцены нет — дверь открыта, возвращаем управление игроку.
+                ReleaseGameplay();
+            }
+        }
+
+        /// <summary>
+        /// Полноэкранная видеокатсцена на Overlay Canvas с чёрным фоном.
+        /// </summary>
+        IEnumerator PlayCutsceneRoutine()
+        {
+            // Блокируем управление и гасим посторонние звуки.
+            PlayerController.InputLocked = true;
+            AudioListener.pause = true;
+
+            // --- Экранный Overlay Canvas с чёрным фоном ---
+            var canvasGo = new GameObject("CutsceneCanvas");
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 1000;
+
+            var bgGo = new GameObject("BlackBackground", typeof(Image));
+            bgGo.transform.SetParent(canvasGo.transform, false);
+            bgGo.GetComponent<Image>().color = Color.black;
+            StretchToParent(bgGo.GetComponent<RectTransform>());
+
+            var videoGo = new GameObject("CutsceneImage", typeof(RawImage));
+            videoGo.transform.SetParent(canvasGo.transform, false);
+            var rawImage = videoGo.GetComponent<RawImage>();
+            StretchToParent(videoGo.GetComponent<RectTransform>());
+
+            // --- VideoPlayer + AudioSource (звук играет поверх AudioListener.pause) ---
+            var audioGo = new GameObject("CutsceneAudioSource");
+            var audioSource = audioGo.AddComponent<AudioSource>();
+            audioSource.playOnAwake = false;
+            audioSource.ignoreListenerPause = true;
+
+            var videoPlayer = audioGo.AddComponent<VideoPlayer>();
+            videoPlayer.playOnAwake = false;
+            videoPlayer.waitForFirstFrame = true;
+            videoPlayer.source = VideoSource.VideoClip;
+            videoPlayer.clip = cutsceneVideoClip;
+            videoPlayer.audioOutputMode = VideoAudioOutputMode.AudioSource;
+            videoPlayer.SetTargetAudioSource(0, audioSource);
+            videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+
+            // RenderTexture под разрешение ролика.
+            int width = Mathf.Max(16, Mathf.ClosestPowerOfTwo((int)cutsceneVideoClip.width));
+            int height = Mathf.Max(16, Mathf.ClosestPowerOfTwo((int)cutsceneVideoClip.height));
+            var rt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
+            videoPlayer.targetTexture = rt;
+            rawImage.texture = rt;
+
+            bool ended = false;
+            VideoPlayer.EventHandler handler = vp => ended = true;
+            videoPlayer.loopPointReached += handler;
+
+            videoPlayer.Prepare();
+
+            // Ждём подготовки ролика (можно пропустить по Space, если разрешено).
+            while (!videoPlayer.isPrepared)
+            {
+                if (allowSkipWithSpace && Input.GetKeyDown(KeyCode.Space)) { ended = true; break; }
+                yield return null;
+            }
+
+            if (!ended)
+            {
+                videoPlayer.Play();
+
+                // Ждём фактического старта воспроизведения.
+                while (!videoPlayer.isPlaying)
+                {
+                    if (allowSkipWithSpace && Input.GetKeyDown(KeyCode.Space)) { ended = true; break; }
+                    yield return null;
+                }
+
+                // Конец ролика — ТОЛЬКО по событию loopPointReached (или пропуск по Space).
+                while (!ended)
+                {
+                    if (allowSkipWithSpace && Input.GetKeyDown(KeyCode.Space)) break;
+                    yield return null;
+                }
+            }
+
+            videoPlayer.loopPointReached -= handler;
+            videoPlayer.Stop();
+
+            RenderTexture.ReleaseTemporary(rt);
+            Destroy(audioGo);
+            Destroy(canvasGo);
+
+            // ВАЖНО: InputLocked остаётся true — игрок «заморожен» до загрузки сцены
+            // (новая сцена сама сбросит его в PlayerController.Awake; если сцены нет,
+            // его отпустит SuccessRoutine). Раньше сброс здесь размораживал игрока
+            // посреди перехода.
+            PlayerHealth.HudHidden = false;
+
+            // Возвращаем звук.
+            AudioListener.pause = false;
+        }
+
+        static void StretchToParent(RectTransform rect)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
         }
 
         IEnumerator OpenDoorRoutine()

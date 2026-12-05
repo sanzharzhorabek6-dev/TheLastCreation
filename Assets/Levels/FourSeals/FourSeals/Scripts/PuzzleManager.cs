@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace FourSeals
 {
@@ -23,19 +24,54 @@ namespace FourSeals
         public RuneId[] solutionOverride;
 
         bool busy;
+        bool initialized;
 
         void Awake()
         {
-            string error;
-            if (config == null) { Debug.LogError("PuzzleManager: не назначен PuzzleConfig."); return; }
-            if (!config.Validate(out error)) { Debug.LogError(error); return; }
-            for (int i = 0; i < rings.Length; i++) rings[i].Initialize(config.rings[i], library);
+            EnsureInitialized();
+        }
+
+        void OnEnable()
+        {
+            // Пробуждается вместе с мини-игрой при каждом открытии — страхуемся,
+            // если Awake ни разу не выполнился (объект выключили в том же кадре
+            // загрузки сцены) или конфиг поправили в редакторе во время игры.
+            EnsureInitialized();
         }
 
         void OnDisable()
         {
             // Мини-игру могли закрыть посреди анимации — не оставляем её в «занятом» состоянии.
             busy = false;
+        }
+
+        /// <summary>
+        /// Заполняет кольца раскладками из конфига. Идемпотентен: первый вызов — полная
+        /// инициализация (углы из startStep), повторные — только обновляют руны, НЕ сбрасывая
+        /// повёрнутые игроком кольца. Вызывается из Awake/OnEnable и из двери при открытии
+        /// мини-игры. Без этого бывало, что Awake объекта ни разу не выполнялся — кольца
+        /// оставались «пустыми», SelectedRune всегда возвращал Sun, и правильная комбинация
+        /// никогда не проходила проверку.
+        /// </summary>
+        public void EnsureInitialized()
+        {
+            string error;
+            if (config == null) { Debug.LogError("PuzzleManager: не назначен PuzzleConfig."); return; }
+            if (!config.Validate(out error)) { Debug.LogError(error); return; }
+            if (rings == null || rings.Length != config.rings.Length)
+            {
+                Debug.LogError("PuzzleManager: колец на сцене " + (rings == null ? 0 : rings.Length) +
+                    ", в конфиге " + config.rings.Length + " — проверьте ссылки rings.");
+                return;
+            }
+
+            for (int i = 0; i < rings.Length; i++)
+            {
+                if (rings[i] == null) continue;
+                if (initialized) rings[i].ApplyRuneSprites(config.rings[i], library);
+                else rings[i].Initialize(config.rings[i], library);
+            }
+            initialized = true;
         }
 
         /// <summary>Вызывается кнопкой "ПРОВЕРИТЬ". Проверяет все 4 кольца одновременно.</summary>
@@ -82,17 +118,29 @@ namespace FourSeals
         {
             busy = true;
             Play(SealAudio.Fail);
+
+            // Видимый ответ на неверную комбинацию: сообщение в подписи под кнопкой
+            // и заметная тряска (раньше сдвиг 0.04 был почти незаметен и казалось,
+            // что кнопка вообще не реагирует).
+            PuzzleUI ui = FindObjectOfType<PuzzleUI>();
+            Text hint = ui != null ? ui.hintText : null;
+            string savedHint = hint != null ? hint.text : null;
+            if (hint != null) hint.text = "Печати молчат — комбинация неверна.";
+
             Vector3 basePos = mechanismRoot.localPosition;
-            const float duration = 0.35f;
+            const float duration = 0.5f;
+            const float amplitude = 0.08f;
             float t = 0f;
             while (t < duration)
             {
                 t += Time.deltaTime;
                 float k = 1f - Mathf.Clamp01(t / duration);
-                mechanismRoot.localPosition = basePos + new Vector3(Mathf.Sin(t * 70f) * 0.04f * k, 0f, 0f);
+                mechanismRoot.localPosition = basePos + new Vector3(Mathf.Sin(t * 70f) * amplitude * k, 0f, 0f);
                 yield return null;
             }
             mechanismRoot.localPosition = basePos;
+
+            if (hint != null) hint.text = savedHint;
             busy = false;
         }
 

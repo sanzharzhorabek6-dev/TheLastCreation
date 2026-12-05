@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 // Управление: WASD — ходьба, Shift — бег, Ctrl (зажат) или C (переключение) — приседание,
 // Space из приседа — попытка встать (и прыжок, если над головой свободно),
@@ -34,8 +35,19 @@ public sealed class PlayerController : MonoBehaviour
     // Слой карабкаемых стен. Если пусто — в Awake берём слой "Climbable".
     public LayerMask climbableLayer;
 
+    [Header("Climb Hint")]
+    // Подсказка рядом с лианами/стеной. Клавиша берётся из grabKey (по умолчанию E).
+    public string climbHintMessage = "Нажмите [E], чтобы лезть по лианам";
+    public float hintCheckDistance = 2.2f;
+    // Опционально: готовый UI Text на сцене. Если не назначен — создаём сами через Overlay Canvas.
+    public Text customHintText;
+
     [Header("Animation")]
     [SerializeField] private Animator animator;
+
+    [Header("Audio")]
+    public AudioClip jumpClip;
+    public AudioClip runClip;
 
     public bool IsCrouching => crouching;
     public bool IsRunning { get; private set; }
@@ -59,6 +71,12 @@ public sealed class PlayerController : MonoBehaviour
     float mantleTimer;
     Vector3 mantleDirection;
 
+    // --- Подсказка о лазании ---
+    Text hintText;
+    CanvasGroup hintGroup;
+    float hintAlpha;
+    const float HintFadeSpeed = 8f;
+
     // Параметры AnimatorController (генерируется Assets/Editor/SetupPlayerAnimator.cs).
     static readonly int SpeedParam = Animator.StringToHash("Speed");
     static readonly int IsGroundedParam = Animator.StringToHash("IsGrounded");
@@ -67,12 +85,36 @@ public sealed class PlayerController : MonoBehaviour
     static readonly int IsMovingOnWallParam = Animator.StringToHash("IsMovingOnWall");
     static readonly int JumpParam = Animator.StringToHash("Jump");
 
+    // Аудио: одиночный прыжок и зацикленный звук бега.
+    AudioSource sfxSource;
+    AudioSource runSource;
+
     void Awake()
     {
+        // InputLocked — статический и переживает выгрузку сцены: если прошлое
+        // прохождение оборвалось при заблокированном вводе (диалог, мини-игра,
+        // справочник), новая сцена стартовала «замороженной» (игрок не двигается,
+        // камера не вращается, курсор не блокируется). Свежая сцена обязана
+        // начинаться с чистым вводом и запущенным временем.
+        InputLocked = false;
+        if (Time.timeScale == 0f) Time.timeScale = 1f;
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+
         controller = GetComponent<CharacterController>();
         currentHeight = standHeight;
         ApplyHeight();
         if (animator == null) animator = GetComponentInChildren<Animator>();
+
+        // Прыжок — через PlayOneShot на общем источнике.
+        sfxSource = GetComponent<AudioSource>();
+        if (sfxSource == null) sfxSource = gameObject.AddComponent<AudioSource>();
+
+        // Отдельный зацикленный источник для шагов бега.
+        runSource = gameObject.AddComponent<AudioSource>();
+        runSource.loop = true;
+        runSource.playOnAwake = false;
+        runSource.clip = runClip;
 
         // Если маска не назначена в инспекторе — используем слой "Climbable".
         if (climbableLayer.value == 0)
@@ -101,6 +143,7 @@ public sealed class PlayerController : MonoBehaviour
         if (climbing) UpdateClimbing(h, v, pressJump, dt);
         else UpdateLocomotion(h, v, holdCrouch, pressToggleCrouch, pressJump, pressGrab, locked, dt);
 
+        UpdateClimbHint(dt);
         UpdateAnimator();
     }
 
@@ -176,6 +219,7 @@ public sealed class PlayerController : MonoBehaviour
                     ApplyHeight();
                     verticalVelocity = jumpSpeed;
                     if (animator != null) animator.SetTrigger(JumpParam);
+                    if (jumpClip != null && sfxSource != null) sfxSource.PlayOneShot(jumpClip);
                 }
                 else
                 {
@@ -187,6 +231,7 @@ public sealed class PlayerController : MonoBehaviour
             {
                 verticalVelocity = jumpSpeed;
                 if (animator != null) animator.SetTrigger(JumpParam);
+                if (jumpClip != null && sfxSource != null) sfxSource.PlayOneShot(jumpClip);
             }
         }
 
@@ -226,12 +271,28 @@ public sealed class PlayerController : MonoBehaviour
         }
 
         Speed01 = Mathf.Clamp01(new Vector3(controller.velocity.x, 0f, controller.velocity.z).magnitude / runSpeed);
+
+        // Зацикленный звук бега: ходьба pitch 0.85, бег 1.15; в воздухе/на месте — пауза.
+        bool movingGrounded = controller.isGrounded && move.sqrMagnitude > 0.01f;
+        if (runSource != null && runClip != null)
+        {
+            if (movingGrounded)
+            {
+                runSource.pitch = run ? 1.15f : 0.85f;
+                if (!runSource.isPlaying) runSource.Play();
+            }
+            else if (runSource.isPlaying)
+            {
+                runSource.Pause();
+            }
+        }
     }
 
     void UpdateClimbing(float h, float v, bool pressJump, float dt)
     {
         IsRunning = false;
         Speed01 = 0f;
+        if (runSource != null && runSource.isPlaying) runSource.Pause();
 
         // Проверяем, что стена ещё перед нами.
         RaycastHit hit;
@@ -334,6 +395,117 @@ public sealed class PlayerController : MonoBehaviour
             return true;
         }
         return false;
+    }
+
+    // --- Подсказка о лазании ---
+
+    // Показываем подсказку, когда игрок НЕ лезет, но перед ним в пределах
+    // hintCheckDistance есть поверхность слоя Climbable (та же проверка, что RaycastWall).
+    void UpdateClimbHint(float dt)
+    {
+        bool shouldShow = !climbing && !crouching && HintRaycastWall();
+
+        if (hintText == null) EnsureHintUi();
+
+        // При начале карабканья (GrabWall) подсказка скрывается сама: climbing == true.
+        if (hintText != null && hintText.gameObject.activeSelf != shouldShow && hintGroup == null)
+        {
+            // Пользовательский Text без CanvasGroup — просто вкл/выкл.
+            hintText.gameObject.SetActive(shouldShow);
+            return;
+        }
+
+        float target = shouldShow ? 1f : 0f;
+        hintAlpha = Mathf.MoveTowards(hintAlpha, target, HintFadeSpeed * dt);
+        if (hintGroup != null)
+        {
+            hintGroup.alpha = hintAlpha;
+            bool visible = hintAlpha > 0.01f;
+            if (hintGroup.gameObject.activeSelf != visible) hintGroup.gameObject.SetActive(visible);
+        }
+        else if (hintText != null && hintText.canvas != null)
+        {
+            Color c = hintText.color;
+            c.a = hintAlpha;
+            hintText.color = c;
+        }
+    }
+
+    // Тот же луч, что RaycastWall, но на дистанцию hintCheckDistance (для подсказки).
+    bool HintRaycastWall()
+    {
+        Vector3 origin = transform.position + Vector3.up * (currentHeight * 0.6f);
+        RaycastHit hit;
+        if (Physics.Raycast(origin, transform.forward, out hit, hintCheckDistance, climbableLayer, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.collider.transform.IsChildOf(transform)) return false;
+            if (Mathf.Abs(hit.normal.y) > 0.3f) return false;
+            return true;
+        }
+        return false;
+    }
+
+    // Лениво создаём полупрозрачную подсказку внизу по центру экрана,
+    // если customHintText не назначен в Inspector.
+    void EnsureHintUi()
+    {
+        if (customHintText != null)
+        {
+            hintText = customHintText;
+            if (customHintText.TryGetComponent(out hintGroup)) hintGroup.alpha = 0f;
+            else
+            {
+                Color c = hintText.color; c.a = 0f; hintText.color = c;
+                hintAlpha = 0f;
+            }
+            hintText.gameObject.SetActive(false);
+            return;
+        }
+
+        GameObject canvasObj = new GameObject("ClimbHintCanvas");
+        canvasObj.transform.SetParent(null);
+        Canvas canvas = canvasObj.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvasObj.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        canvasObj.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1920f, 1080f);
+        canvasObj.AddComponent<GraphicRaycaster>();
+
+        // Полупрозрачная подложка под текстом.
+        GameObject bgObj = new GameObject("HintBackground");
+        bgObj.transform.SetParent(canvasObj.transform, false);
+        Image bg = bgObj.AddComponent<Image>();
+        bg.color = new Color(0f, 0f, 0f, 0.45f);
+        bg.raycastTarget = false;
+        RectTransform bgRect = bgObj.GetComponent<RectTransform>();
+        bgRect.anchorMin = new Vector2(0.5f, 0f);
+        bgRect.anchorMax = new Vector2(0.5f, 0f);
+        bgRect.pivot = new Vector2(0.5f, 0f);
+        bgRect.anchoredPosition = new Vector2(0f, 40f);
+        bgRect.sizeDelta = new Vector2(620f, 64f);
+
+        GameObject textObj = new GameObject("HintText");
+        textObj.transform.SetParent(bgObj.transform, false);
+        hintText = textObj.AddComponent<Text>();
+        hintText.text = climbHintMessage;
+        hintText.fontSize = 30;
+        hintText.color = Color.white;
+        hintText.alignment = TextAnchor.MiddleCenter;
+        hintText.raycastTarget = false;
+        hintText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (hintText.font == null) hintText.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        RectTransform textRect = textObj.GetComponent<RectTransform>();
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = new Vector2(12f, 4f);
+        textRect.offsetMax = new Vector2(-12f, -4f);
+
+        // CanvasGroup на подложке — через неё делаем плавное появление.
+        hintGroup = bgObj.AddComponent<CanvasGroup>();
+        hintGroup.blocksRaycasts = false;
+        hintGroup.interactable = false;
+        hintGroup.alpha = 0f;
+        hintAlpha = 0f;
+        bgObj.SetActive(false);
     }
 
     public void ResetMotion()
