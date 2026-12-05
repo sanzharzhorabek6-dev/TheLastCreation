@@ -20271,7 +20271,7 @@ MonoBehaviour:
   doorTransform: {fileID: 1527083129}
   interactionDistance: 4.5
   promptText: Press E to interact
-  correctRunes: 01000000020000000200000000000000
+  correctRunes: 00000000020000000200000001000000
   openMode: 0
   openOffset: {x: 0, y: 10, z: 0}
   openRotationOffset: {x: 0, y: 90, z: 0}
